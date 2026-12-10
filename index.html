@@ -157,13 +157,14 @@ h1 span{color:var(--chart)}
   .grab{display:flex;justify-content:center;padding:9px 0 5px;touch-action:none;cursor:grab}
   .grab span{width:40px;height:5px;border-radius:3px;background:var(--line)}
   header{padding:0 16px 10px;touch-action:none;cursor:grab}
-  h1{font-size:15px}
-  .source{font-size:12.5px;margin-top:1px}
+  header .hrow{align-items:center}
+  h1{font-size:15px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .source{font-size:12.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .toolbar{display:none}
   .fix{margin:0 16px 8px;padding:10px 14px}
   .fix .verdict{font-size:18px}
   .note{display:none}
-  .list{overscroll-behavior:contain;padding-top:0}
+  .list{overscroll-behavior:contain;padding-top:0;touch-action:pan-y}
   .fabs{display:flex;flex-direction:column;gap:10px;position:absolute;right:12px;top:-14px;transform:translateY(-100%)}
   .fab{width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;
     box-shadow:0 2px 10px rgba(0,0,0,.18);padding:0}
@@ -366,9 +367,9 @@ h1 span{color:var(--chart)}
 const CONFIG = {
   // ── 버전: 업데이트할 때 여기만 바꾸면 로그인 화면·범례에 자동 표시 ──
   //   큰 개편 2.0.0 / 기능 추가 1.1.0 / 오류·계정·문구 수정 1.0.1
-  VERSION: "1.1.0",
+  VERSION: "1.1.1",
   RELEASED: "2026.12.10",
-  RELEASE_NOTE: "",
+  RELEASE_NOTE: "휴대폰 목록 스크롤·지도 보기 개선",
   COPYRIGHT: "© 2026 대전MBC AI전환TF",
   SHEET_CSV_URL: "https://docs.google.com/spreadsheets/d/e/2PACX-1vR56HaNkvg9SaF_XTEGbA8kYipSShEc_tH72NgbGOfCBjWF-fwP6VEhcgMYjs-7IVQc33tx2Lnq4r4Q/pub?gid=729705225&single=true&output=csv",
   VWORLD_KEY: "9937A4DC-8650-424D-87E1-8D739EC0E47D",
@@ -908,7 +909,7 @@ function sheetTops(){
   const full=Math.round(sb+10);
   const list=document.getElementById("list");
   const peek=Math.round(H-list.offsetTop-6);          // 손잡이·제목·판정 박스까지만 보이게
-  const half=Math.round(Math.min(Math.max(H*0.5,full+120),peek-80));
+  const half=Math.round(Math.max(full+120,Math.min(H*0.5,H-list.offsetTop-220,peek-80)));   // 반쯤 펼쳤을 때 목록이 최소 220px은 보이게
   return {full,half,peek};
 }
 function applySheetTop(t){
@@ -916,11 +917,12 @@ function applySheetTop(t){
   document.documentElement.style.setProperty("--sheet-vis",(innerHeight-t)+"px");
   updatePopupPadding();
 }
-function setSheet(state){
+function setSheet(state,byGesture){
   if(!isMobile()) return;
   sheetState=state;
   sheet.classList.toggle("full",state==="full");
   applySheetTop(sheetTops()[state]);
+  if(!byGesture&&state!=="full") viewTop=sheetTops()[state];   // 코드로 옮긴 경우엔 그 높이에 맞춰 지도를 이미 맞춘 것으로 봄
 }
 function curSheetTop(){return isMobile()?parseFloat(sheet.style.getPropertyValue("--sheet-top"))||innerHeight*0.55:innerHeight;}
 function topPad(){
@@ -939,6 +941,31 @@ function updatePopupPadding(){
   L.Popup.prototype.options.autoPanPaddingBottomRight=L.point(12,bottomPad());
 }
 
+/* 서랍 높이 옮기기·놓았을 때 가까운 단계로 맞추기 */
+function moveSheetTo(top){
+  sheet.style.setProperty("--sheet-top",top+"px");
+  document.documentElement.style.setProperty("--sheet-vis",(innerHeight-top)+"px");
+}
+function snapSheet(vel,prevTop){
+  const order=["full","half","peek"], t=sheetTops(), cur=curSheetTop(), d=cur-prevTop;
+  const proj=cur+vel*150;
+  let best=order.reduce((a,b)=>Math.abs(t[b]-proj)<Math.abs(t[a]-proj)?b:a);
+  // 조금만 끌어도(40px 이상) 끈 방향의 다음 단계로 넘어가게
+  if(best===sheetState&&Math.abs(d)>40){ const i=order.indexOf(sheetState)+(d>0?1:-1); best=order[Math.min(2,Math.max(0,i))]; }
+  setSheet(best,true); afterSheetMove();
+}
+/* 서랍을 내리거나 올린 뒤, 보이는 지도 영역에 맞게 다시 맞춤 */
+var autoView=true, focusRef=null, userTouch=false, viewTop=null;
+function afterSheetMove(){
+  if(sheetState==="full") return;                     // 끝까지 펼쳤을 땐 지도가 가려지므로 그대로 둠
+  const cur=curSheetTop(), dy=viewTop==null?0:cur-viewTop; viewTop=cur;
+  if(Math.abs(dy)<4) return;
+  if(autoView&&focused&&focusRef){
+    map.fitBounds(focusRef.circle.getBounds(),{paddingTopLeft:[24,topPad()],paddingBottomRight:[24,bottomPad()],maxZoom:17});
+  }else if(autoView&&!focused){ fitAll(); }
+  else map.panBy([0,-dy/2],{animate:true});
+}
+
 /* 손잡이·제목을 끌어서 서랍 높이 조절, 톡 누르면 펼치기/접기 */
 (function(){
   let startY=0,startTop=0,lastY=0,lastT=0,vel=0,drag=false,moved=false;
@@ -953,25 +980,54 @@ function updatePopupPadding(){
     const dy=e.clientY-startY; if(Math.abs(dy)>6) moved=true;
     const t=sheetTops(); const top=Math.min(Math.max(startTop+dy,t.full),t.peek);
     const nowT=performance.now(); vel=(e.clientY-lastY)/Math.max(1,nowT-lastT); lastY=e.clientY; lastT=nowT;
-    sheet.style.setProperty("--sheet-top",top+"px");
-    document.documentElement.style.setProperty("--sheet-vis",(innerHeight-top)+"px");
+    moveSheetTo(top);
   };
   const up=()=>{
     if(!drag) return; drag=false; sheet.classList.remove("dragging");
-    if(!moved){setSheet(sheetState==="peek"?"half":sheetState==="half"?"full":"half");return;}
-    const t=sheetTops(), cur=curSheetTop(), proj=cur+vel*180;
-    const order=["full","half","peek"];
-    let best=order.reduce((a,b)=>Math.abs(t[b]-proj)<Math.abs(t[a]-proj)?b:a);
-    setSheet(best);
+    if(!moved){setSheet(sheetState==="peek"?"half":sheetState==="half"?"full":"half",true);afterSheetMove();return;}
+    snapSheet(vel,startTop);
   };
   handles.forEach(h=>{h.addEventListener("pointerdown",down);h.addEventListener("pointermove",move);
     h.addEventListener("pointerup",up);h.addEventListener("pointercancel",up);});
+})();
+
+/* 목록에서 끌기: 위로 끌면 먼저 서랍을 끝까지 펼치고, 맨 위에서 아래로 끌면 서랍을 내림 (그 밖에는 목록 스크롤) */
+(function(){
+  const list=document.getElementById("list");
+  let sy=0,sx=0,mode=null,startTop=0,prevTop=0,lastY=0,lastT=0,vel=0;
+  list.addEventListener("touchstart",e=>{
+    if(!isMobile()||e.touches.length!==1){mode="none";return;}
+    const t=e.touches[0]; sy=lastY=t.clientY; sx=t.clientX; lastT=performance.now(); vel=0; mode=null;
+    startTop=prevTop=curSheetTop();
+  },{passive:true});
+  list.addEventListener("touchmove",e=>{
+    if(mode==="none"||mode==="scroll") return;
+    const t=e.touches[0];
+    if(mode===null){
+      const dy=t.clientY-sy, dx=t.clientX-sx;
+      if(Math.abs(dy)<8&&Math.abs(dx)<8) return;
+      if(Math.abs(dx)>Math.abs(dy)){mode="scroll";return;}
+      if((dy<0&&sheetState!=="full")||(dy>0&&list.scrollTop<=0)){
+        mode="sheet"; sy=lastY=t.clientY; startTop=curSheetTop(); sheet.classList.add("dragging");
+      }else{mode="scroll";return;}
+    }
+    if(e.cancelable) e.preventDefault();
+    const tops=sheetTops(), top=Math.min(Math.max(startTop+(t.clientY-sy),tops.full),tops.peek);
+    const now=performance.now(); vel=(t.clientY-lastY)/Math.max(1,now-lastT); lastY=t.clientY; lastT=now;
+    moveSheetTo(top);
+  },{passive:false});
+  const end=()=>{
+    if(mode==="sheet"){ sheet.classList.remove("dragging"); snapSheet(vel,prevTop); }
+    mode=null;
+  };
+  list.addEventListener("touchend",end); list.addEventListener("touchcancel",end);
 })();
 
 /* 전체 보기 */
 function fitAll(animate=true){
   const vis=zones.filter(z=>showExpired||z.c.date!=="expired");
   if(!vis.length) return;
+  autoView=true; if(isMobile()&&sheetState!=="full") viewTop=curSheetTop();
   map.fitBounds(L.featureGroup(vis.map(z=>z.circle)).getBounds(),
     {paddingTopLeft:[24,topPad()],paddingBottomRight:[24,bottomPad()],animate});
 }
@@ -982,7 +1038,7 @@ function enterFocus(){
   focused=true; document.getElementById("backChip").hidden=false; updatePopupPadding();
 }
 function leaveFocus(){
-  focused=false; document.getElementById("backChip").hidden=true; updatePopupPadding();
+  focused=false; focusRef=null; document.getElementById("backChip").hidden=true; updatePopupPadding();
   map.closePopup();
   if(searchMarker){map.removeLayer(searchMarker);searchMarker=null;}
   if(isMobile()) setSheet("half");
@@ -991,7 +1047,7 @@ function leaveFocus(){
 function focusZone(z){
   hideResults();
   if(isMobile()) setSheet("peek");
-  enterFocus();
+  enterFocus(); focusRef=z; autoView=true;
   map.fitBounds(z.circle.getBounds(),{paddingTopLeft:[24,topPad()],paddingBottomRight:[24,bottomPad("peek")],maxZoom:17});
   setTimeout(()=>z.circle.openPopup(),350);
 }
@@ -1005,7 +1061,14 @@ document.getElementById("fabLoc").onclick=startLocate;
 document.getElementById("refreshBtn").onclick=load;
 document.getElementById("fabRefresh").onclick=load;
 addEventListener("keydown",e=>{if(e.key==="Escape"){ if(!qRes.hidden) hideResults(); else if(focused) goBack(); }});
-addEventListener("resize",()=>{ if(isMobile()) setSheet(sheetState); else{sheet.style.removeProperty("--sheet-top");updatePopupPadding();} });
+let rzFrame=0;
+addEventListener("resize",()=>{
+  cancelAnimationFrame(rzFrame);
+  rzFrame=requestAnimationFrame(()=>{
+    if(sheet.classList.contains("dragging")) return;                 // 끄는 중에는 높이를 다시 계산하지 않음
+    if(isMobile()) setSheet(sheetState); else{sheet.style.removeProperty("--sheet-top");updatePopupPadding();}
+  });
+});
 
 /* ---------- 검색 ---------- */
 const qIn=document.getElementById("q"), qRes=document.getElementById("qRes"), qClear=document.getElementById("qClear");
@@ -1092,10 +1155,16 @@ function showPlace(p){
       <div class="pv ${r.cls}"><b>${esc(r.v)}</b>${esc(r.d)}</div>
       <button class="copy" data-c="${coord}">좌표 복사 ${coord}</button></div>`,{maxWidth:300});
   if(isMobile()) setSheet("peek");
-  enterFocus();
+  enterFocus(); focusRef=null;
   map.setView([p.lat,p.lng],15);
   setTimeout(()=>searchMarker&&searchMarker.openPopup(),300);
 }
+/* 사용자가 지도를 직접 움직이면, 서랍을 옮길 때 전체 보기로 되돌리지 않고 위치만 보정 */
+map.on("dragstart",()=>{autoView=false;});
+map.getContainer().addEventListener("touchstart",e=>{userTouch=e.touches.length>1;},{passive:true});
+map.getContainer().addEventListener("wheel",()=>{autoView=false;},{passive:true});
+map.getContainer().addEventListener("dblclick",()=>{autoView=false;});
+map.on("zoomstart",()=>{ if(userTouch) autoView=false; });
 let zoomBefore=null;
 map.on("zoomstart",()=>{zoomBefore=map.getZoom();});
 map.on("zoomend",()=>{ if(zoomBefore!==null&&map.getZoom()<zoomBefore-0.01) map.closePopup(); zoomBefore=null; });
