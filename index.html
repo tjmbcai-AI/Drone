@@ -686,7 +686,6 @@ const Legend=L.Control.extend({options:{position:"topright"},onAdd(){
     </div>
     ${hasKey?`<div class="hint">공역 색은 브이월드 기본 스타일로 표시됩니다.</div>`:`<div class="hint">브이월드 인증키를 넣으면 표시됩니다.</div>`}
     <div class="hint">지도는 참고용입니다. 근거는 승인서 원문과 드론원스톱 공역 정보입니다.</div>
-    <div class="hint">이용 현황 파악을 위해 접속 기록(아이디·시간·기기)이 남습니다.</div>
     <span class="ver">${verText()}</span>
   </div>`;
   L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
